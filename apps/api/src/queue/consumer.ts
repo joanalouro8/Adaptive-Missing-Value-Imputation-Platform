@@ -16,7 +16,23 @@ export async function handleJobQueueBatch(
         .bind(experimentId)
         .run();
 
+        if(env.GITHUB_TOKEN && env.GITHUB_REPO){
+            await fetch('https://api.github.com/repos/${env.GITHUB_REPO}/dispaches', {
+                method: 'POST',
+                headers:{
+                    Authorization: 'Bearer ${env.GITHUB_TOKEN}',
+                    Accept: ' application/vnd.github+json',
+                    'User-Agent': 'adaptive-worker',
+                },
+                body: JSON.stringify({
+                    event_type: 'run-experiment',
+                    client_payload: { experimentId },
+                }),
+            });
+        }
+
       msg.ack();
+      
     } catch (err) {
       console.error(`Failed processing queue message ${msg.id}:`, err);
       msg.retry();
