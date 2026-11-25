@@ -2,6 +2,9 @@ import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { healthRoutes } from './routes/health';
 import { datasetRoutes } from './routes/datasets';
+import { experimentRoutes } from './routes/experiments';
+import { handleJobQueueBatch } from './queue/consumer';
+import { JobQueueMessage } from './types';
 
 /**
  * Welcome to Cloudflare Workers! This is your first worker.
@@ -22,6 +25,7 @@ app.use('*', cors());
 
 app.route('/health', healthRoutes);
 app.route('/datasets', datasetRoutes);
+app.route('/experiments', experimentRoutes);
 
 app.notFound((c) => c.json({ error: 'Route not found' }, 404));
 
@@ -36,4 +40,9 @@ app.onError((err, c) => {
   );
 });
 
-export default app;
+export default {
+  fetch: app.fetch,
+  async queue(batch: MessageBatch<JobQueueMessage>, env: Env): Promise<void> {
+    await handleJobQueueBatch(batch, env);
+  },
+};
