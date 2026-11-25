@@ -1,3 +1,8 @@
+import { Hono } from 'hono';
+import { cors } from 'hono/cors';
+import { healthRoutes } from './routes/health';
+import { datasetRoutes } from './routes/datasets';
+
 /**
  * Welcome to Cloudflare Workers! This is your first worker.
  *
@@ -11,8 +16,24 @@
  * Learn more at https://developers.cloudflare.com/workers/
  */
 
-export default {
-	async fetch(request, env, ctx): Promise<Response> {
-		return new Response("Hello World!");
-	},
-} satisfies ExportedHandler<Env>;
+const app = new Hono<{ Bindings: Env }>();
+
+app.use('*', cors());
+
+app.route('/health', healthRoutes);
+app.route('/datasets', datasetRoutes);
+
+app.notFound((c) => c.json({ error: 'Route not found' }, 404));
+
+app.onError((err, c) => {
+  console.error('Unhandled API error:', err);
+  return c.json(
+    {
+      error: 'Internal server error',
+      message: err.message,
+    },
+    500
+  );
+});
+
+export default app;

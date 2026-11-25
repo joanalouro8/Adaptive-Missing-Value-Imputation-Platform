@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 
 export const healthRoutes = new Hono<{ Bindings: Env }>();
 
+// GET /health
 healthRoutes.get('/', async (c) => {
   try {
     await c.env.DB.prepare('SELECT 1').first();
