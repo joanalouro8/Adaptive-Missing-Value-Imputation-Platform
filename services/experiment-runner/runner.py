@@ -59,7 +59,7 @@ def analyze_csv(csv_text: str) -> dict[str, float]:
 
     std_val = 0
     if len(numeric_values) > 1:
-        std_val = statistics.fmean(numeric_values)
+        std_val = statistics.stdev(numeric_values)
 
 
     return {
