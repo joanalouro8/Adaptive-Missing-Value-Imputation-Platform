@@ -29,15 +29,20 @@ export interface ExperimentRunRow {
   status: RunStatus;
   execution_time_ms: number | null;
   error_message: string | null;
+  scenario_json: string;          
+  metafeatures_json: string;       
+  selection_metric: string;        
+  imputed_r2_key: string | null;
   created_at: string;
 }
 
 export interface ExperimentResultRow {
   id: string;
   run_id: string;
+  algorithm: string | null;
   metric_name: string;
   metric_value: number;
-  artifact_r2_key: string | null;
+  is_winner: number;
   created_at: string;
 }
 
