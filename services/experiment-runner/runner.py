@@ -81,14 +81,21 @@ def execute_job(job: dict) -> None:
         csv_text = api_request(f"/datasets/{dataset['id']}?download=true")
         stats = analyze_csv(csv_text)
 
+        candidates = exp["config"]["candidates"]
         run_reports = []
         for run in runs:
             t0 = time.perf_counter()
 
-            metrics = []
-            for k, v in stats.items():
-                metrics.append({"metric_name": k, "metric_value": v})
-            
+            # Dummy scores for now
+            scores = []
+            for i, algorithm in enumerate(candidates):
+                scores.append({
+                    "algorithm": algorithm,
+                    "metric_name": run["selection_metric"],
+                    "metric_value": float(i + 1),
+                    "is_winner": i == 0,
+                })
+
             elapsed_ms = max(1, int((time.perf_counter() - t0) * 1000))
 
             run_reports.append(
@@ -96,7 +103,8 @@ def execute_job(job: dict) -> None:
                     "run_id": run["id"],
                     "status": "completed",
                     "execution_time_ms": elapsed_ms,
-                    "metrics": metrics,
+                    "metafeatures": {"missing_ratio": stats["missing_ratio"]},
+                    "scores": scores,
                 }
             )
 
@@ -115,7 +123,6 @@ def execute_job(job: dict) -> None:
                             "status": "failed",
                             "execution_time_ms": 0,
                             "error_message": str(exc),
-                            "metrics": [],
                         })
 
         api_request(
