@@ -1,17 +1,27 @@
-import csv
 import io
 import json
 import os
-import statistics
 import time
 import urllib.error
 import urllib.request
+import numpy as np
+import pandas as pd
+
+from imputers import DISTANCE_METRICS, IMPUTER_REGISTRY
+from features import extract_all
+from missingness import MISSINGNESS_REGISTRY
 
 API_BASE = os.getenv("ADAPTIVE_API_URL", "http://localhost:8787").rstrip("/")
-RUNNER_SECRET = os.getenv("RUNNER_SECRET", "adaptive-dev-secret-123")
+RUNNER_SECRET = os.getenv("RUNNER_SECRET", "")
 
 
-def api_request(path: str, method: str = "GET", payload: dict | None = None) -> str:
+def api_request(
+    path: str,
+    method: str = "GET",
+    payload: dict | None = None,
+    raw_body: str | None = None,
+    content_type: str = "application/json",
+) -> str:
     url = f"{API_BASE}{path}"
     headers = {
         "Authorization": f"Bearer {RUNNER_SECRET}",
@@ -19,56 +29,104 @@ def api_request(path: str, method: str = "GET", payload: dict | None = None) -> 
     }
 
     data = None
-
     if payload is not None:
         headers["Content-Type"] = "application/json"
-        data = json.dumps(payload).encode("utf-8")
+        data = json.dumps(payload, allow_nan=False).encode("utf-8")
+    elif raw_body is not None:
+        headers["Content-Type"] = content_type
+        data = raw_body.encode("utf-8")
 
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
-    with urllib.request.urlopen(req, timeout=30) as resp:
+    with urllib.request.urlopen(req, timeout=60) as resp:
         return resp.read().decode("utf-8")
 
 
-def analyze_csv(csv_text: str) -> dict[str, float]:
-    reader = csv.DictReader(io.StringIO(csv_text))
-    rows = list(reader)
-    columns = reader.fieldnames or []
+def check_registries(mechanism: str, candidates: list[str], metric: str) -> None:
+    """Fail fast with a clear message if the config names something we don't have."""
+    problems = []
+    if mechanism not in MISSINGNESS_REGISTRY:
+        problems.append(
+            f"unknown mechanism '{mechanism}' (available: {sorted(MISSINGNESS_REGISTRY)})"
+        )
+    for name in candidates:
+        if name not in IMPUTER_REGISTRY:
+            problems.append(
+                f"unknown imputer '{name}' (available: {sorted(IMPUTER_REGISTRY)})"
+            )
+    if metric not in DISTANCE_METRICS:
+        problems.append(
+            f"unknown metric '{metric}' (available: {sorted(DISTANCE_METRICS)})"
+        )
+    if problems:
+        raise ValueError("; ".join(problems))
 
-    total_cells = len(rows) * len(columns)
-    missing_cells = 0
-    numeric_values: list[float] = []
 
-    for row in rows:
-        for col in columns:
-            val = (row.get(col) or "").strip()
-            if val == "" or val.lower() in {"na", "nan", "null", "none"}:
-                missing_cells += 1
-            else:
-                try:
-                    numeric_values.append(float(val))
-                except ValueError:
-                    pass
+def run_scenario(
+    exp_id: str, run: dict, df: pd.DataFrame, candidates: list[str]
+) -> dict:
+    """Execute one missingness scenario and return its report for /complete."""
+    t0 = time.perf_counter()
+    scenario = run["scenario"]
+    metric_name = run["selection_metric"]
 
-    missing_ratio = 0
-    if total_cells > 0:
-        missing_ratio = (missing_cells / total_cells)
+    numeric = df.select_dtypes(include="number")
+    rng = np.random.default_rng(scenario["seed"])
+    df_missing, mask = MISSINGNESS_REGISTRY[scenario["mechanism"]](
+        numeric, scenario["rate"], rng
+    )
 
-    mean_val = 0
-    if numeric_values:
-        mean_val = statistics.fmean(numeric_values)
+    if not mask.any():
+        raise ValueError(
+            f"rate {scenario['rate']} hid no cells; the dataset is too small for this rate"
+        )
 
-    std_val = 0
-    if len(numeric_values) > 1:
-        std_val = statistics.stdev(numeric_values)
+    metafeatures = extract_all(df_missing)
 
+    metric = DISTANCE_METRICS[metric_name]
+    scored = []
+    for name in candidates:
+        imputed = IMPUTER_REGISTRY[name](df_missing)
+        value = metric(numeric, imputed, mask)
+        if not np.isfinite(value):
+            raise ValueError(f"imputer '{name}' produced a non-finite {metric_name}")
+        scored.append((value, candidates.index(name), name, imputed))
+
+    # Lowest distance wins; ties go to the candidate listed first in the config.
+    scored.sort(key=lambda s: (s[0], s[1]))
+    winner_name, winner_imputed = scored[0][2], scored[0][3]
+
+    output = df.copy()
+    output[numeric.columns] = winner_imputed
+    api_request(
+        f"/jobs/{exp_id}/runs/{run['id']}/artifact",
+        method="POST",
+        raw_body=output.to_csv(index=False),
+        content_type="text/csv",
+    )
 
     return {
-        "row_count": float(len(rows)),
-        "column_count": float(len(columns)),
-        "missing_cells": float(missing_cells),
-        "missing_ratio": round(missing_ratio, 4),
-        "global_numeric_mean": round(mean_val, 4),
-        "global_numeric_std": round(std_val, 4),
+        "run_id": run["id"],
+        "status": "completed",
+        "execution_time_ms": max(1, int((time.perf_counter() - t0) * 1000)),
+        "metafeatures": metafeatures,
+        "scores": [
+            {
+                "algorithm": name,
+                "metric_name": metric_name,
+                "metric_value": value,
+                "is_winner": name == winner_name,
+            }
+            for value, _, name, _ in scored
+        ],
+    }
+
+
+def failed_report(run: dict, message: str) -> dict:
+    return {
+        "run_id": run["id"],
+        "status": "failed",
+        "execution_time_ms": 0,
+        "error_message": message[:2000],
     }
 
 
@@ -76,70 +134,63 @@ def execute_job(job: dict) -> None:
     exp = job["experiment"]
     dataset = job["dataset"]
     runs = job["runs"]
+    config = exp["config"]
+    candidates = config["candidates"]
 
     try:
-        csv_text = api_request(f"/datasets/{dataset['id']}?download=true")
-        stats = analyze_csv(csv_text)
-
-        candidates = exp["config"]["candidates"]
-        run_reports = []
-        for run in runs:
-            t0 = time.perf_counter()
-
-            # Dummy scores for now
-            scores = []
-            for i, algorithm in enumerate(candidates):
-                scores.append({
-                    "algorithm": algorithm,
-                    "metric_name": run["selection_metric"],
-                    "metric_value": float(i + 1),
-                    "is_winner": i == 0,
-                })
-
-            elapsed_ms = max(1, int((time.perf_counter() - t0) * 1000))
-
-            run_reports.append(
-                {
-                    "run_id": run["id"],
-                    "status": "completed",
-                    "execution_time_ms": elapsed_ms,
-                    "metafeatures": {"missing_ratio": stats["missing_ratio"]},
-                    "scores": scores,
-                }
-            )
-
-        api_request(
-            f"/jobs/{exp['id']}/complete",
-            method="POST",
-            payload={"status": "completed", "runs": run_reports},
+        check_registries(
+            config["missingness"]["mechanism"], candidates, config["selection_metric"]
         )
 
+        csv_text = api_request(f"/datasets/{dataset['id']}?download=true")
+        df = pd.read_csv(io.StringIO(csv_text))
+        if df.select_dtypes(include="number").shape[1] == 0:
+            raise ValueError("dataset has no numeric columns to impute")
     except Exception as exc:
-        failed_runs = []
-
-        for run in runs:
-            failed_runs.append({
-                            "run_id": run["id"],
-                            "status": "failed",
-                            "execution_time_ms": 0,
-                            "error_message": str(exc),
-                        })
-
+        print(f"[runner] experiment {exp['id']} failed before any scenario: {exc}")
         api_request(
             f"/jobs/{exp['id']}/complete",
             method="POST",
-            payload={"status": "failed", "runs": failed_runs},
+            payload={
+                "status": "failed",
+                "runs": [failed_report(r, str(exc)) for r in runs],
+            },
         )
         raise
 
+    reports = []
+    for run in runs:
+        try:
+            reports.append(run_scenario(exp["id"], run, df, candidates))
+            print(
+                f"[runner] run {run['id']} (rate {run['scenario']['rate']}) completed"
+            )
+        except Exception as exc:
+            print(
+                f"[runner] run {run['id']} (rate {run['scenario']['rate']}) failed: {exc}"
+            )
+            reports.append(failed_report(run, str(exc)))
+
+    any_completed = any(r["status"] == "completed" for r in reports)
+    api_request(
+        f"/jobs/{exp['id']}/complete",
+        method="POST",
+        payload={"status": "completed" if any_completed else "failed", "runs": reports},
+    )
+
 
 def main() -> None:
-    try:
-        raw = api_request("/jobs/claim", method="POST")
-        data = json.loads(raw)
-        if data.get("job"):
-            execute_job(data["job"])
+    if not RUNNER_SECRET:
+        raise SystemExit("[runner] RUNNER_SECRET is not set")
 
+    try:
+        data = json.loads(api_request("/jobs/claim", method="POST"))
+        job = data.get("job")
+        if not job:
+            print("[runner] no queued experiment, nothing to do")
+            return
+        print(f"[runner] claimed {job['experiment']['id']}")
+        execute_job(job)
     except urllib.error.HTTPError as err:
         body = err.read().decode("utf-8", errors="replace")
         print(f"[runner] HTTP {err.code}: {body}")
