@@ -1,5 +1,3 @@
-"""Candidate imputers and the distance metrics used to score them."""
-
 from typing import Callable
 
 import numpy as np
