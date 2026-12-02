@@ -7,6 +7,7 @@ import { experimentRoutes } from './routes/experiments';
 import { jobRoutes } from './routes/jobs';
 import { handleJobQueueBatch } from './queue/consumer';
 import { JobQueueMessage } from './types';
+import { metaDatasetRoutes } from './routes/metaDataset';
 
 /**
  * Welcome to Cloudflare Workers! This is your first worker.
@@ -29,6 +30,7 @@ app.route('/health', healthRoutes);
 app.route('/datasets', datasetRoutes);
 app.route('/experiments', experimentRoutes);
 app.route('/jobs', jobRoutes);
+app.route('/meta-dataset', metaDatasetRoutes);
 
 app.notFound((c) => c.json({ error: 'Route not found' }, 404));
 
