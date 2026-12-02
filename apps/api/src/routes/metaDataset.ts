@@ -76,7 +76,8 @@ metaDatasetRoutes.get('/', async (c) => {
     }
 
     const rows = [...rowsByRun.values()].filter((row) => row.best_algorithm !== null);
-    const columns = buildColumns(rows);
+    const groups = buildColumns(rows);
+    const columns = [...groups.identity, ...groups.features, ...groups.targets];
 
     if (format === 'csv') {
         const lines = [
@@ -91,10 +92,10 @@ metaDatasetRoutes.get('/', async (c) => {
         });
     }
 
-    return c.json({ columns, rows, count: rows.length });
+    return c.json({ columns, groups, rows, count: rows.length });
 });
 
-function buildColumns(rows: MetaRow[]): string[] {
+function buildColumns(rows: MetaRow[]): { identity: string[]; features: string[]; targets: string[] } {
     const fixed = [
         'experiment_id',
         'run_id',
@@ -114,7 +115,11 @@ function buildColumns(rows: MetaRow[]): string[] {
     const metafeatures = [...allKeys].filter((k) => k.startsWith('mf_')).sort();
     const scores = [...allKeys].filter((k) => k.startsWith('score_')).sort();
 
-    return [...fixed, ...metafeatures, 'best_algorithm', ...scores];
+    return {
+        identity: fixed,
+        features: metafeatures,
+        targets: ['best_algorithm', ...scores],
+    };
 }
 
 function toCsvCell(value: string | number | null | undefined): string {
