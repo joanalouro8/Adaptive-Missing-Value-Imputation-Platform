@@ -8,6 +8,7 @@ import { jobRoutes } from './routes/jobs';
 import { handleJobQueueBatch } from './queue/consumer';
 import { JobQueueMessage } from './types';
 import { metaDatasetRoutes } from './routes/metaDataset';
+import { requireAdmin } from './middleware/auth';
 
 /**
  * Welcome to Cloudflare Workers! This is your first worker.
@@ -24,9 +25,18 @@ import { metaDatasetRoutes } from './routes/metaDataset';
 
 const app = new Hono<{ Bindings: Env }>();
 
-app.use('*', cors());
+app.use('*', async (c, next) => {
+  const allowed = (c.env.ALLOWED_ORIGINS ?? '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+  return cors({
+    origin: (origin) => (allowed.includes(origin) ? origin : null),
+  })(c, next);
+});
 
 app.route('/health', healthRoutes);
+app.get('/auth/check', requireAdmin, (c) => c.json({ ok: true }));
 app.route('/datasets', datasetRoutes);
 app.route('/experiments', experimentRoutes);
 app.route('/jobs', jobRoutes);

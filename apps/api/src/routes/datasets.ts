@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { DatasetRow } from '../types';
+import { requireAdmin } from '../middleware/auth';
 
 export const datasetRoutes = new Hono<{ Bindings: Env }>();
 
@@ -8,6 +9,7 @@ export const datasetRoutes = new Hono<{ Bindings: Env }>();
 // POST /datasets
 datasetRoutes.post(
   '/',
+  requireAdmin,
   bodyLimit({
     maxSize: 50 * 1024 * 1024, 
     onError: (c) => c.json({ error: 'File exceeds 50 MiB limit' }, 413),

@@ -42,7 +42,8 @@
 		]
 	},
 	"vars": {
-		"GITHUB_REPO": "joanalouro8/Adaptive-Missing-Value-Imputation-Platform"
+		"GITHUB_REPO": "joanalouro8/Adaptive-Missing-Value-Imputation-Platform",
+		"ALLOWED_ORIGINS": "http://localhost:4173"
 	}
 	/**
 	 * Smart Placement

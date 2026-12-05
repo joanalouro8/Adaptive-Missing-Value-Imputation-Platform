@@ -6,6 +6,7 @@ import {
   ExperimentRunRow,
   JobQueueMessage,
 } from '../types';
+import { requireAdmin } from '../middleware/auth';
 
 export const experimentRoutes = new Hono<{ Bindings: Env }>();
 
@@ -37,7 +38,7 @@ const CreateExperimentSchema = z.object({
 });
 
 // POST /experiments
-experimentRoutes.post('/', async (c) => {
+experimentRoutes.post('/', requireAdmin, async (c) => {
   let rawBody: unknown;
   try {
     rawBody = await c.req.json();
