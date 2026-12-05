@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ApiError, listDatasets, listExperiments } from './api/client';
+import { ApiError, getAdminToken, listDatasets, listExperiments } from './api/client';
 import type { Dataset, ExperimentListItem } from './api/client';
 import { DatasetUpload } from './components/DatasetUpload';
 import { ExperimentLauncher } from './components/ExperimentLauncher';
 import { ExperimentDetail } from './components/ExperimentDetail';
 import { MetaDatasetTable } from './components/MetaDatasetTable';
+import { AdminLogin } from './components/AdminLogin';
 
 export default function App() {
   const [datasets, setDatasets] = useState<Dataset[]>([]);
@@ -12,6 +13,7 @@ export default function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [metaRefreshKey, setMetaRefreshKey] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [unlocked, setUnlocked] = useState(() => getAdminToken() !== null);
 
   const refreshLists = useCallback(async () => {
     try {
@@ -47,22 +49,31 @@ export default function App() {
 
   return (
     <main>
-      <header>
-        <h1>Adaptive</h1>
-        <p className="muted">Missing-value imputation tournaments and meta-learning dataset</p>
+      <header className="toolbar">
+        <div>
+          <h1>Adaptive</h1>
+          <p className="muted">Missing-value imputation tournaments and meta-learning dataset</p>
+        </div>
+        <AdminLogin unlocked={unlocked} onChange={setUnlocked} />
       </header>
       {error && <p className="error">{error}</p>}
 
-      <div className="grid">
-        <DatasetUpload onUploaded={() => refreshLists()} />
-        <ExperimentLauncher
-          datasets={datasets}
-          onCreated={(exp) => {
-            setSelectedId(exp.id);
-            refreshLists();
-          }}
-        />
-      </div>
+      {unlocked ? (
+        <div className="grid">
+          <DatasetUpload onUploaded={() => refreshLists()} />
+          <ExperimentLauncher
+            datasets={datasets}
+            onCreated={(exp) => {
+              setSelectedId(exp.id);
+              refreshLists();
+            }}
+          />
+        </div>
+      ) : (
+        <p className="card muted">
+          Read-only mode. Enter the admin token to upload datasets and launch tournaments.
+        </p>
+      )}
 
       <section className="card">
         <h2>Experiments</h2>

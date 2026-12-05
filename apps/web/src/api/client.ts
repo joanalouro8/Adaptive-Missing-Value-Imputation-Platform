@@ -117,6 +117,10 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
     const body: unknown = await response.json().catch(() => null);
 
+    if (response.status === 401) {
+        throw new ApiError(401, 'Admin token missing or wrong. Unlock the dashboard first.');
+    }
+
     if (!response.ok) {
         const err = (body ?? {}) as { error?: string; details?: FieldError[] };
         throw new ApiError(
@@ -130,6 +134,32 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 
+// ---------- Admin token (kept in this browser only) ----------
+
+const TOKEN_KEY = 'adaptive-admin-token';
+
+export function getAdminToken(): string | null {
+    return localStorage.getItem(TOKEN_KEY);
+}
+
+export function saveAdminToken(token: string): void {
+    localStorage.setItem(TOKEN_KEY, token);
+}
+
+export function clearAdminToken(): void {
+    localStorage.removeItem(TOKEN_KEY);
+}
+
+function authHeader(): Record<string, string> {
+    const token = getAdminToken();
+    return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+// Asks the API whether this token is valid, without changing anything.
+export async function checkAdminToken(token: string): Promise<void> {
+    await request<{ ok: true }>('/auth/check', { headers: { Authorization: `Bearer ${token}` } });
+}
+
 export async function listDatasets(): Promise<Dataset[]> {
     const data = await request<{ datasets: Dataset[] }>('/datasets');
     return data.datasets;
@@ -140,7 +170,11 @@ export async function uploadDataset(file: File, name?: string): Promise<Dataset>
     form.append('file', file);
     if (name) form.append('name', name);
 
-    const data = await request<{ dataset: Dataset }>('/datasets', { method: 'POST', body: form });
+    const data = await request<{ dataset: Dataset }>('/datasets', {
+        method: 'POST',
+        headers: authHeader(),
+        body: form,
+    });
     return data.dataset;
 }
 
@@ -159,7 +193,11 @@ export async function createExperiment(
 ): Promise<{ experiment: Experiment; deduplicated: boolean }> {
     const data = await request<{ experiment: Experiment; deduplicated?: boolean }>('/experiments', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey },
+        headers: {
+            'Content-Type': 'application/json',
+            'Idempotency-Key': idempotencyKey,
+            ...authHeader(),
+        },
         body: JSON.stringify(input),
     });
     return { experiment: data.experiment, deduplicated: data.deduplicated === true };
