@@ -4,6 +4,8 @@
 
 **[Live Demo](https://auto-imputation.joana-dev.workers.dev)** 
 
+![Benchmark view: 114 tournaments on 38 OpenML datasets, with per-rate scores and meta-features](docs/images/benchmark.jpg)
+
 ---
 
 ## The Problem and the Approach
@@ -16,6 +18,19 @@ This system automates algorithm selection through a four-stage meta-learning pip
 2. **Describe:** Each run is described by meta-features and complexity of the *incomplete* data.
 3. **Learn:** Train a meta-classifier to map dataset meta-features to the winning imputer.
 4. **Impute:** Drop a new CSV into the browser.A local Python runtime describes the data, predicts the optimal imputer, and returns the cleaned dataset without the file ever leaving the client.
+
+---
+
+## Example of results
+
+The benchmark covers **38 numeric-only OpenML datasets × 3 seeds × 5 missing rates = 570 runs**, with 5 candidates: mean, median, KNN, iterative (MICE-style) and MissForest. The selector is evaluated on **10 random 75/25 splits by dataset**: each time it is tested on ~10 datasets it never saw during training.
+
+The selector beats the best fixed strategy in 6 of 10 splits, and the landmarking features are its most important inputs. MissForest is a strong default.
+
+![Selector report and automatic imputation of a new dataset, running in the browser](docs/images/selector.jpg)
+
+
+
 ---
 
 ## Key Engineering Decisions
