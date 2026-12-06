@@ -90,8 +90,8 @@ export function SelectorTrainer({ refreshKey, report, onTrained }: Props) {
         <section className="card">
             <h2>Imputer selector</h2>
             <p className="muted">
-                A classifier learns <em>to map meta-features to the best imputer</em> from the meta-dataset. It runs in your
-                browser with Python.
+                A model learns to predict each imputer's error from the meta-features and picks the one with the
+                lowest prediction. It runs in your browser with Python.
             </p>
 
             {!meta ? (
@@ -163,15 +163,12 @@ export function SelectorTrainer({ refreshKey, report, onTrained }: Props) {
                         <>
                             <h3>Selector vs. fixed strategies on held-out datasets</h3>
                             <p>
-                                Split by dataset: trained on <strong>{evaluation.n_train_datasets}</strong>{' '}
-                                {plural(evaluation.n_train_datasets, 'dataset')} ({evaluation.n_train_rows} runs), tested on{' '}
-                                <strong>{evaluation.n_test_datasets}</strong> {plural(evaluation.n_test_datasets, 'dataset')}{' '}
-                                it never saw ({evaluation.n_test_rows} runs).
+                                {evaluation.n_repeats} random splits by dataset: each time the selector trains on{' '}
+                                <strong>{evaluation.n_train_datasets}</strong> {plural(evaluation.n_train_datasets, 'dataset')}{' '}
+                                and is tested on <strong>{evaluation.n_test_datasets}</strong> other{' '}
+                                {plural(evaluation.n_test_datasets, 'dataset')} it never saw. Results are the mean ± standard
+                                deviation over the splits.
                             </p>
-                            <details>
-                                <summary>Test datasets</summary>
-                                <p className="muted">{evaluation.test_datasets.join(', ')}</p>
-                            </details>
                             <div className="table-wrap">
                                 <table>
                                     <thead>
@@ -187,17 +184,29 @@ export function SelectorTrainer({ refreshKey, report, onTrained }: Props) {
                                         {evaluation.strategies.map((s) => (
                                             <tr key={s.name} className={s.kind === 'selector' ? 'highlight' : undefined}>
                                                 <td>{s.name}</td>
-                                                <td>{s.mean_relative_rmse.toFixed(3)}</td>
+                                                <td>
+                                                    {s.mean_relative_error.toFixed(3)}{' '}
+                                                    <span className="muted">± {s.std_relative_error.toFixed(3)}</span>
+                                                </td>
                                                 <td>{pct(s.best_rate)}</td>
                                             </tr>
                                         ))}
                                     </tbody>
                                 </table>
                             </div>
+                            <p>
+                                The selector beat the best fixed strategy (always {evaluation.best_fixed}) in{' '}
+                                <strong>
+                                    {evaluation.splits_selector_beats_best_fixed} of {evaluation.n_repeats}
+                                </strong>{' '}
+                                splits.
+                            </p>
                             <p className="muted">
-                                Classification accuracy {pct(evaluation.accuracy)} vs. {pct(evaluation.baseline_accuracy)}{' '}
-                                for "always predict the most frequent winner", on the test datasets. The selector used in
-                                step 4 is then retrained on all datasets.
+                                It picked the exact winner {pct(evaluation.accuracy)} ± {pct(evaluation.accuracy_std)} of the
+                                time, vs. {pct(evaluation.baseline_accuracy)} ± {pct(evaluation.baseline_accuracy_std)} for
+                                "always the most frequent winner". The first column matters more: when two imputers are almost
+                                tied, picking the "wrong" one costs almost nothing. The selector used in step 4 is then
+                                retrained on all datasets.
                             </p>
                         </>
                     ) : (

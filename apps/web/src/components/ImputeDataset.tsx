@@ -8,7 +8,6 @@ interface Props {
     report: TrainReport | null;
 }
 
-const pct = (x: number) => `${(x * 100).toFixed(0)}%`;
 
 function downloadCsv(csv: string, filename: string) {
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
@@ -83,16 +82,19 @@ export function ImputeDataset({ report }: Props) {
                 <div className="report">
                     <p className="verdict">
                         Selected imputer: <strong>{result.algorithm}</strong>{' '}
-                        <span className="muted">({pct(result.probabilities[result.algorithm] ?? 0)} of the forest's votes)</span>
+                    </p>
+                    <p className="muted">
+                        Predicted error of each imputer on this dataset, relative to the best one (1.00 = best; a longer bar
+                        is better):
                     </p>
                     <ul className="bars">
-                        {Object.entries(result.probabilities).map(([name, p]) => (
+                        {Object.entries(result.predicted_relative_error).map(([name, r]) => (
                             <li key={name}>
                                 <span className="bar-label">{name}</span>
                                 <span className="bar">
-                                    <span style={{ width: `${p * 100}%` }} />
+                                    <span style={{ width: `${(Math.min(...Object.values(result.predicted_relative_error)) / r) * 100}%` }} />
                                 </span>
-                                <span className="muted">{pct(p)}</span>
+                                <span className="muted">{r.toFixed(2)}×</span>
                             </li>
                         ))}
                     </ul>

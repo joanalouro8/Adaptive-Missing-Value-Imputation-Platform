@@ -4,8 +4,9 @@ import type { WorkerRequest, WorkerResponse, WorkerTask } from './pythonWorker';
 export interface Strategy {
     name: string;
     kind: 'selector' | 'fixed';
-    mean_relative_rmse: number;
-    best_rate: number;
+    mean_relative_error: number; // chosen error / best error, averaged; 1.0 = always the best
+    std_relative_error: number; // spread over the repeated splits
+    best_rate: number; // share of runs where this strategy picked the actual winner
 }
 
 export interface TrainReport {
@@ -18,20 +19,22 @@ export interface TrainReport {
     feature_importance: { feature: string; importance: number }[];
     evaluation: {
         method: string;
-        n_train_rows: number;
+        n_repeats: number;
         n_train_datasets: number;
-        n_test_rows: number;
         n_test_datasets: number;
-        test_datasets: string[];
         accuracy: number;
+        accuracy_std: number;
         baseline_accuracy: number;
+        baseline_accuracy_std: number;
+        best_fixed: string;
+        splits_selector_beats_best_fixed: number;
         strategies: Strategy[];
     } | null;
 }
 
 export interface ImputeResult {
     algorithm: string;
-    probabilities: Record<string, number>;
+    predicted_relative_error: Record<string, number>; // expected error / best error, lowest first
     metafeatures: Record<string, number>;
     n_rows: number;
     numeric_columns: string[];

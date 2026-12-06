@@ -1,9 +1,16 @@
+import warnings
 from typing import Callable
 
 import numpy as np
 import pandas as pd
+from sklearn.linear_model import LinearRegression
+from sklearn.model_selection import KFold, cross_val_score
+from sklearn.neighbors import KNeighborsRegressor
+from sklearn.tree import DecisionTreeRegressor
 
 FeatureFn = Callable[[pd.DataFrame], float]
+# A group computes several related meta-features in one pass (they share the work).
+FeatureGroupFn = Callable[[pd.DataFrame], dict[str, float]]
 
 def n_rows_log10(df_missing: pd.DataFrame) -> float:
     return float(np.log10(max(len(df_missing), 1)))
@@ -93,9 +100,67 @@ FEATURE_EXTRACTORS: dict[str, FeatureFn] = {
 }
 
 
+# ---------- landmarking: how well do cheap models predict each column from the others? ----------
+
+
+def landmarks(df_missing: pd.DataFrame, max_rows: int = 500, max_cols: int = 10, seed: int = 0) -> dict[str, float]:
+    """Predictability of the columns, measured with three cheap models (cross-validated R²).
+
+    This mirrors what the imputers do: iterative imputation predicts a column linearly
+    from the others, MissForest with trees, KNN from neighbours, mean/median not at all.
+    For speed, at most `max_cols` columns and `max_rows` rows are used (fixed seed).
+    """
+    rng = np.random.default_rng(seed)
+    data = df_missing.loc[:, df_missing.std() > 0]
+    empty = {"lm_linear_r2": 0.0, "lm_tree_r2": 0.0, "lm_knn_r2": 0.0, "lm_nonlinear_gain": 0.0}
+    if data.shape[1] < 2:
+        return empty
+
+    columns = list(rng.choice(list(data.columns), min(max_cols, data.shape[1]), replace=False))
+    z = (data - data.mean()) / data.std()
+    filled = z.fillna(0.0)  # 0 = column mean after standardising
+    models = {
+        "linear": LinearRegression(),
+        "tree": DecisionTreeRegressor(max_depth=4, random_state=seed),
+        "knn": KNeighborsRegressor(n_neighbors=5),
+    }
+    scores: dict[str, list[float]] = {name: [] for name in models}
+    for col in columns:
+        rows = z.index[z[col].notna()]
+        if len(rows) < 20:
+            continue
+        if len(rows) > max_rows:
+            rows = rng.choice(rows, max_rows, replace=False)
+        X = filled.loc[rows].drop(columns=col).to_numpy()
+        y = z.loc[rows, col].to_numpy()
+        folds = KFold(n_splits=3, shuffle=True, random_state=seed)
+        for name, model in models.items():
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                r2 = cross_val_score(model, X, y, cv=folds, scoring="r2").mean()
+            scores[name].append(max(float(r2), -1.0))  # clip: a hopeless column shouldn't dominate
+
+    if not scores["linear"]:
+        return empty
+    linear, tree, knn = (float(np.mean(scores[k])) for k in ("linear", "tree", "knn"))
+    return {
+        "lm_linear_r2": linear,
+        "lm_tree_r2": tree,
+        "lm_knn_r2": knn,
+        "lm_nonlinear_gain": tree - linear,  # > 0: non-linear structure (good for MissForest)
+    }
+
+
+FEATURE_GROUPS: dict[str, FeatureGroupFn] = {
+    "landmarks": landmarks,
+}
+
+
 def extract_all(df_missing: pd.DataFrame) -> dict[str, float]:
     result = {}
     for name, fn in FEATURE_EXTRACTORS.items():
-        value = float(fn(df_missing))
-        result[name] = value if np.isfinite(value) else 0.0
-    return result
+        result[name] = float(fn(df_missing))
+    for group in FEATURE_GROUPS.values():
+        result.update(group(df_missing))
+    # Never send NaN/Infinity to the API (JSON can't carry them).
+    return {k: (v if np.isfinite(v) else 0.0) for k, v in result.items()}

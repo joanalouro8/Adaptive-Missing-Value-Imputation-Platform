@@ -3,7 +3,7 @@ import json
 
 import numpy as np
 import pandas as pd
-from sklearn.ensemble import RandomForestClassifier
+from sklearn.ensemble import ExtraTreesRegressor
 from sklearn.impute import SimpleImputer
 from sklearn.model_selection import GroupShuffleSplit
 from sklearn.pipeline import make_pipeline
@@ -13,7 +13,8 @@ from imputers import IMPUTER_REGISTRY
 
 SEED = 0
 EPS = 1e-12
-TEST_SIZE = 0.25  
+TEST_SIZE = 0.25 
+N_REPEATS = 10  
 
 _state: dict = {}
 
@@ -21,12 +22,7 @@ _state: dict = {}
 def _new_model():
     return make_pipeline(
         SimpleImputer(strategy="median", keep_empty_features=True),
-        RandomForestClassifier(
-            n_estimators=300,
-            min_samples_leaf=2,
-            class_weight="balanced", 
-            random_state=SEED,
-        ),
+        ExtraTreesRegressor(n_estimators=300, min_samples_leaf=3, random_state=SEED),
     )
 
 
@@ -48,62 +44,78 @@ def _training_table(meta: dict, algorithms: list[str], metric: str):
 
     usable = rows.dropna(subset=score_cols).reset_index(drop=True)
     scores = usable[score_cols].astype(float).to_numpy()
-    labels = np.array(algorithms)[scores.argmin(axis=1)] 
     X = usable[feature_cols].apply(pd.to_numeric, errors="coerce").astype(float)
-    return usable, X, labels, scores, feature_cols
+    return usable, X, scores, feature_cols
 
 
-def _relative(scores: np.ndarray, chosen: np.ndarray) -> np.ndarray:
-    best = scores.min(axis=1)
-    picked = scores[np.arange(len(scores)), chosen]
-    return (picked + EPS) / (best + EPS)
+def _relative(scores: np.ndarray) -> np.ndarray:
+    return (scores + EPS) / (scores.min(axis=1, keepdims=True) + EPS)
 
 
-def _evaluate(X, labels, scores, groups, names, algorithms):
-    n_groups = len(set(groups))
-    if n_groups < 2:
+def _evaluate(X, scores, groups, algorithms):
+    if len(set(groups)) < 2:
         return None
-    splitter = GroupShuffleSplit(n_splits=1, test_size=TEST_SIZE, random_state=SEED)
-    train_idx, test_idx = next(splitter.split(X, labels, groups))
 
-    model = _new_model().fit(X.iloc[train_idx], labels[train_idx])
-    predicted = model.predict(X.iloc[test_idx])
-    y_test, s_test = labels[test_idx], scores[test_idx]
+    relative = _relative(scores)
+    target = np.log(relative)
+    labels = scores.argmin(axis=1)
+    splitter = GroupShuffleSplit(n_splits=N_REPEATS, test_size=TEST_SIZE, random_state=SEED)
 
-    values, counts = np.unique(labels[train_idx], return_counts=True)
-    majority = values[counts.argmax()] 
+    per_split = []
+    for train_idx, test_idx in splitter.split(X, labels, groups):
+        model = _new_model().fit(X.iloc[train_idx], target[train_idx])
+        chosen = np.asarray(model.predict(X.iloc[test_idx])).argmin(axis=1)
+        rel_test, y_test = relative[test_idx], labels[test_idx]
+        values, counts = np.unique(labels[train_idx], return_counts=True)
+        majority = values[counts.argmax()] 
 
-    index = {a: i for i, a in enumerate(algorithms)}
-    pred_idx = np.array([index[p] for p in predicted])
-    strategies = [
-        {
-            "name": "Meta-learning selector",
-            "kind": "selector",
-            "mean_relative_rmse": float(_relative(s_test, pred_idx).mean()),
-            "best_rate": float((predicted == y_test).mean()),
+        split = {
+            "accuracy": float((chosen == y_test).mean()),
+            "baseline_accuracy": float((y_test == majority).mean()),
+            "selector": float(rel_test[np.arange(len(test_idx)), chosen].mean()),
+            "n_train_datasets": len(set(groups[train_idx])),
+            "n_test_datasets": len(set(groups[test_idx])),
         }
-    ]
-    for a in algorithms:
-        fixed = np.full(len(y_test), index[a])
-        strategies.append(
-            {
-                "name": f"Always {a}",
-                "kind": "fixed",
-                "mean_relative_rmse": float(_relative(s_test, fixed).mean()),
-                "best_rate": float((y_test == a).mean()),
-            }
-        )
-    strategies.sort(key=lambda s: s["mean_relative_rmse"])
+        for i, a in enumerate(algorithms):
+            split[f"fixed:{a}"] = float(rel_test[:, i].mean())
+            split[f"fixed_best:{a}"] = float((y_test == i).mean())
+        per_split.append(split)
 
+    def stat(key):
+        values = np.array([s[key] for s in per_split])
+        return float(values.mean()), float(values.std())
+
+    def row(name, kind, key, best_key):
+        mean, std = stat(key)
+        return {
+            "name": name,
+            "kind": kind,
+            "mean_relative_error": mean,
+            "std_relative_error": std,
+            "best_rate": stat(best_key)[0],
+        }
+
+    strategies = [row("Meta-learning selector", "selector", "selector", "accuracy")]
+    strategies += [row(f"Always {a}", "fixed", f"fixed:{a}", f"fixed_best:{a}") for a in algorithms]
+    strategies.sort(key=lambda s: s["mean_relative_error"])
+
+    best_fixed = min(
+        (a for a in algorithms), key=lambda a: stat(f"fixed:{a}")[0]
+    )
+    wins = sum(s["selector"] < s[f"fixed:{best_fixed}"] for s in per_split)
+    accuracy, accuracy_std = stat("accuracy")
+    baseline, baseline_std = stat("baseline_accuracy")
     return {
-        "method": f"hold-out: {100 - int(TEST_SIZE * 100)}% of datasets for training, {int(TEST_SIZE * 100)}% for testing",
-        "n_train_rows": int(len(train_idx)),
-        "n_train_datasets": int(len(set(groups[train_idx]))),
-        "n_test_rows": int(len(test_idx)),
-        "n_test_datasets": int(len(set(groups[test_idx]))),
-        "test_datasets": sorted(set(names[test_idx])),
-        "accuracy": float((predicted == y_test).mean()),
-        "baseline_accuracy": float((y_test == majority).mean()),
+        "method": f"{N_REPEATS} random splits by dataset: {100 - int(TEST_SIZE * 100)}% train, {int(TEST_SIZE * 100)}% test",
+        "n_repeats": N_REPEATS,
+        "n_train_datasets": per_split[0]["n_train_datasets"],
+        "n_test_datasets": per_split[0]["n_test_datasets"],
+        "accuracy": accuracy,
+        "accuracy_std": accuracy_std,
+        "baseline_accuracy": baseline,
+        "baseline_accuracy_std": baseline_std,
+        "best_fixed": best_fixed,
+        "splits_selector_beats_best_fixed": int(wins),
         "strategies": strategies,
     }
 
@@ -114,7 +126,7 @@ def train(meta_json: str, algorithms_json: str, metric: str = "") -> str:
     if len(algorithms) < 2:
         raise ValueError("choose at least two imputers")
 
-    usable, X, labels, scores, feature_cols = _training_table(meta, algorithms, metric)
+    usable, X, scores, feature_cols = _training_table(meta, algorithms, metric)
     if len(usable) < 4:
         raise ValueError(
             f"only {len(usable)} run(s) compared all of {', '.join(algorithms)}; "
@@ -122,20 +134,20 @@ def train(meta_json: str, algorithms_json: str, metric: str = "") -> str:
         )
 
     groups = usable["dataset_id"].astype(str).to_numpy()
-    names = (usable["dataset_name"] if "dataset_name" in usable else usable["dataset_id"]).astype(str).to_numpy()
-    evaluation = _evaluate(X, labels, scores, groups, names, algorithms)
+    evaluation = _evaluate(X, scores, groups, algorithms)
 
-    model = _new_model().fit(X, labels)
+    model = _new_model().fit(X, np.log(_relative(scores)))
     _state.update(model=model, feature_cols=feature_cols, algorithms=algorithms)
 
-    importances = model[-1].feature_importances_
+    labels = np.array(algorithms)[scores.argmin(axis=1)]
     values, counts = np.unique(labels, return_counts=True)
+    importances = model[-1].feature_importances_
     return json.dumps(
         {
             "algorithms": algorithms,
             "metric": metric or "any",
             "n_rows": int(len(usable)),
-            "n_rows_skipped": int(len(meta["rows"]) - len(usable)),
+            "n_rows_skipped": int(len(meta["rows"]) - len(usable)), 
             "n_datasets": int(len(set(groups))),
             "winner_counts": {str(v): int(c) for v, c in zip(values, counts)},
             "feature_importance": sorted(
@@ -162,14 +174,13 @@ def predict_and_impute(csv_text: str) -> str:
     if n_missing == 0:
         raise ValueError("the numeric columns have no missing values: nothing to impute")
 
-    metafeatures = extract_all(numeric) 
+    metafeatures = extract_all(numeric)
     X = pd.DataFrame([{f"mf_{k}": v for k, v in metafeatures.items()}])
     X = X.reindex(columns=_state["feature_cols"]).astype(float)
 
-    model = _state["model"]
-    probabilities = model.predict_proba(X)[0]
-    classes = [str(c) for c in model.classes_]
-    chosen = classes[int(probabilities.argmax())]
+    algorithms = _state["algorithms"]
+    predicted = np.exp(np.asarray(_state["model"].predict(X))[0]) 
+    chosen = algorithms[int(predicted.argmin())]
 
     imputed = IMPUTER_REGISTRY[chosen](numeric)
     output = df.copy()
@@ -178,8 +189,8 @@ def predict_and_impute(csv_text: str) -> str:
     return json.dumps(
         {
             "algorithm": chosen,
-            "probabilities": dict(
-                sorted(zip(classes, map(float, probabilities)), key=lambda kv: -kv[1])
+            "predicted_relative_error": dict(
+                sorted(zip(algorithms, map(float, predicted)), key=lambda kv: kv[1])
             ),
             "metafeatures": metafeatures,
             "n_rows": int(len(df)),

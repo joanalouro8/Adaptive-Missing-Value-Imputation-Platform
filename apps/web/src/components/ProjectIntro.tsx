@@ -9,7 +9,7 @@ const STEPS = [
     },
     {
         title: 'Learn',
-        text: 'Train a classifier on a meta-dataset using dataset characteristics as inputs and the best-performing imputer as the target output.',
+        text: 'Train a model on the meta-dataset that uses dataset characteristics as inputs and predicts how well each imputer will perform.',
     },
     {
         title: 'Impute',
