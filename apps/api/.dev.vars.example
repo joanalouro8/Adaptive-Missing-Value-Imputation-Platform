@@ -1,0 +1,7 @@
+# Copy to .dev.vars (which is gitignored) and fill in. Used only by `wrangler dev`.
+RUNNER_SECRET=change-me-runner-secret
+ADMIN_TOKEN=change-me-admin-token
+# Leave empty locally: experiments stay "queued" and you run runner.py by hand.
+GITHUB_TOKEN=
+GITHUB_REPO=owner/repo
+ALLOWED_ORIGINS=http://localhost:5173,http://localhost:4173

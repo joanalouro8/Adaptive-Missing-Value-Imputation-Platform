@@ -5,7 +5,7 @@ import selectorPy from '../../../../services/experiment-runner/selector.py?raw';
 const PYODIDE_URL = 'https://cdn.jsdelivr.net/pyodide/v314.0.8/full/';
 
 interface Pyodide {
-    loadPackage(names: string[]): Promise<void>;
+    loadPackagesFromImports(code: string): Promise<void>;
     runPython(code: string): unknown;
     pyimport(name: string): Record<string, (...args: string[]) => string>;
     FS: { writeFile(path: string, data: string): void };
@@ -38,8 +38,12 @@ async function boot(): Promise<Pyodide> {
     };
     const pyodide = await loadPyodide({ indexURL: PYODIDE_URL });
 
-    status('Loading numpy, pandas and scikit-learn…');
-    await pyodide.loadPackage(['numpy', 'pandas', 'scikit-learn']);
+    // Reads the import lines of the Python files and downloads those packages
+    // (numpy, pandas, scikit-learn… or e.g. lightgbm if a new imputer imports it).
+    status('Loading Python packages (numpy, pandas, scikit-learn…)');
+    for (const code of [featuresPy, imputersPy, selectorPy]) {
+        await pyodide.loadPackagesFromImports(code);
+    }
 
     const dir = '/home/pyodide';
     pyodide.FS.writeFile(`${dir}/features.py`, featuresPy);

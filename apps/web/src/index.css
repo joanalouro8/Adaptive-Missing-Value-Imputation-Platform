@@ -58,7 +58,8 @@ td.winner { background: var(--winner-bg); font-weight: 600; }
 .admin { display: flex; align-items: center; gap: 8px; }
 
 /* ---------- project introduction and step headings ---------- */
-.intro > p { margin-top: 0; max-width: 80ch; }
+.intro > p { margin: 0 0 10px; }
+.intro > .intro-question { font-size: 1.1rem; font-weight: 600; }
 .steps { list-style: none; padding: 0; margin: 12px 0 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
 .steps li { display: flex; gap: 10px; align-items: flex-start; }
 .steps p { margin: 2px 0 0; font-size: 0.85rem; }

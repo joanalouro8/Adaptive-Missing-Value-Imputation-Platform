@@ -5,28 +5,30 @@ const STEPS = [
     },
     {
         title: 'Describe',
-        text: 'For every run, measure the incomplete dataset: size, missingness, skewness, outliers, correlation and intrinsic dimensionality.',
+        text: 'For every run, measure the incomplete dataset meta-features and complexity.',
     },
     {
         title: 'Learn',
-        text: 'Train a classifier on the meta-dataset: dataset characteristics in, best imputer out. Evaluate it on datasets it has never seen.',
+        text: 'Train a classifier on a meta-dataset using dataset characteristics as inputs and the best-performing imputer as the target output.',
     },
     {
         title: 'Impute',
-        text: 'Give it a new incomplete dataset: it measures it, predicts the most suitable imputer and applies it.',
+        text: 'Given a new incomplete dataset, the system extracts its characteristics, predicts the most suitable imputer, and automatically applies it to fill the missing values.',
     },
 ];
 
 export function ProjectIntro() {
     return (
         <section className="card intro">
+            <p className="intro-question">
+                Can the characteristics of a dataset tell us which missing-value imputation algorithm will work best on
+                it?
+            </p>
             <p>
-                Can the characteristics of a dataset tell us which missing-value imputation algorithm will work best
-                on it? This project compares imputation techniques (mean, median, KNN, Iterative Imputation and
-                MissForest) across datasets with different structural properties and missingness patterns, then
-                uses <strong>meta-learning</strong> to learn the relationship between data characteristics and
-                imputation performance. The result is an adaptive algorithm for previously unseen datasets, compared
-                against fixed imputation strategies to test whether data-aware selection leads to better imputation.
+                This project compares imputation techniques (mean, median, KNN, Iterative Imputation and MissForest)
+                across datasets with different structural properties and missingness patterns, then uses meta-learning
+                to learn the relationship between data characteristics and imputation performance. The result is an
+                adaptive algorithm for previously unseen datasets.
             </p>
             <ol className="steps">
                 {STEPS.map((step, i) => (

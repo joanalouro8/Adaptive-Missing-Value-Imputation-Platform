@@ -73,9 +73,8 @@ export function SelectorTrainer({ refreshKey, report, onTrained }: Props) {
         <section className="card">
             <h2>Imputer selector</h2>
             <p className="muted">
-                A random forest classifier learns <em>meta-features → best imputer</em> from the meta-dataset.
-                It runs in your browser with Python (Pyodide + scikit-learn), and it is tested on datasets it never saw
-                during training.
+                A classifier learns <em>to map meta-features to the best imputer</em> from the meta-dataset. It runs in your
+                browser with Python.
             </p>
 
             {!meta ? (
