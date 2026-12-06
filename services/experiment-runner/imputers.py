@@ -69,6 +69,21 @@ def rmse(original: pd.DataFrame, imputed: pd.DataFrame, mask: np.ndarray) -> flo
     return float(np.sqrt(np.mean(errors**2)))
 
 
+def nrmse(original: pd.DataFrame, imputed: pd.DataFrame, mask: np.ndarray) -> float:
+    true = original.to_numpy(dtype=float)
+    pred = imputed.to_numpy(dtype=float)
+    per_column = []
+    for j in range(true.shape[1]):
+        hidden = mask[:, j]
+        spread = np.nanstd(true[:, j])
+        if not hidden.any() or not np.isfinite(spread) or spread == 0:
+            continue
+        error = np.sqrt(np.mean((pred[hidden, j] - true[hidden, j]) ** 2))
+        per_column.append(error / spread)
+    return float(np.mean(per_column)) if per_column else float("nan")
+
+
 DISTANCE_METRICS: dict[str, MetricFn] = {
     "RMSE": rmse,
+    "NRMSE": nrmse,
 }

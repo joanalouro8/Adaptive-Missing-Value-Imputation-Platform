@@ -1,18 +1,3 @@
-"""Download the benchmark datasets from OpenML as numeric-only CSV files.
-
-Usage (from the repository root, with the runner's virtualenv):
-    services/experiment-runner/.venv/bin/python data/fetch_openml.py
-
-What it does, for every dataset id below:
-  - downloads the data and its attribute list from the public OpenML API
-  - keeps ONLY numeric attributes: nominal ones (usually the class label),
-    row identifiers and attributes OpenML marks as "ignore" are dropped
-  - keeps only complete rows (the benchmark hides values itself, so it needs ground truth)
-  - caps very large datasets at MAX_ROWS with a fixed random sample, so one
-    tournament (5 rates x 5 imputers, incl. MissForest) stays a few minutes
-  - writes data/benchmark/<name>.csv and a manifest with source and licence
-"""
-
 import io
 import json
 import time
@@ -25,7 +10,6 @@ MAX_ROWS = 2000
 SEED = 0
 OUT = Path(__file__).parent / "benchmark"
 
-# OpenML dataset ids: varied size, dimensionality, correlation, skewness and domain.
 DATASET_IDS = [
     61,     # iris
     187,    # wine
@@ -94,7 +78,6 @@ def fetch(did: int) -> dict:
         and f.get("is_row_identifier") != "true"
     ]
 
-    # OpenML serves the data as ARFF: a header of "@attribute" lines, then CSV rows after "@data".
     arff = get_text(info["url"])
     body = arff[arff.lower().index("@data") + len("@data"):]
     if body.lstrip().startswith("{"):
@@ -105,7 +88,7 @@ def fetch(did: int) -> dict:
         quotechar="'", skipinitialspace=True, comment="%",
     )
     df = df[numeric].apply(pd.to_numeric, errors="coerce").dropna()
-    df = df.loc[:, df.std() > 0]  # a constant column carries no information to impute from
+    df = df.loc[:, df.std() > 0]
 
     original_rows = len(df)
     if len(df) > MAX_ROWS:
@@ -134,10 +117,10 @@ def main() -> None:
             entry = fetch(did)
             manifest.append(entry)
             print(f"ok  {entry['file']:40s} {entry['rows']:>5} rows x {entry['columns']:>3} numeric cols")
-        except Exception as exc:  # keep going: one broken dataset should not stop the rest
+        except Exception as exc:  
             print(f"ERR {did}: {exc}")
-        time.sleep(0.5)  # be polite to the public API
-    pd.DataFrame(manifest).to_csv(OUT / "manifest.csv", index=False)
+        time.sleep(0.5)  
+    pd.DataFrame(manifest).to_csv(OUT.parent / "manifest.csv", index=False)
     print(f"\n{len(manifest)} datasets written to {OUT}")
 
 

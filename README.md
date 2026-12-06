@@ -65,7 +65,7 @@ Rather than forcing heavy machine learning workloads onto a single backend, the 
 │       └── src/model/       # Web Worker executing Pyodide (Python in WebAssembly)
 ├── services/
 │   └── experiment-runner/   # Core Python ML engine (missingness, imputers, meta-features)
-├── data/                    # fetch_openml.py + 38 numeric-only OpenML benchmark datasets (manifest with licences)
+├── data/                    # 38 numeric-only OpenML datasets
 ├── .github/workflows/       # Ephemeral runner workflow triggered via repository_dispatch
 └── docs/                    # Evaluation methodology, benchmarks, and results
 

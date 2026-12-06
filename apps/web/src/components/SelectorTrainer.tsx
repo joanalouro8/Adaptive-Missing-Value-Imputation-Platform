@@ -20,10 +20,12 @@ function byPreferredOrder(a: string, b: string): number {
 }
 
 const pct = (x: number) => `${(x * 100).toFixed(0)}%`;
+const plural = (n: number, word: string) => (n === 1 ? word : `${word}s`);
 
 export function SelectorTrainer({ refreshKey, report, onTrained }: Props) {
     const [meta, setMeta] = useState<MetaDataset | null>(null);
     const [excluded, setExcluded] = useState<string[]>([]);
+    const [metricChoice, setMetricChoice] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const status = useWorkerStatus();
@@ -42,13 +44,28 @@ export function SelectorTrainer({ refreshKey, report, onTrained }: Props) {
         };
     }, [refreshKey]);
 
-    const available = (meta?.groups.targets ?? [])
-        .filter((c) => c.startsWith('score_'))
-        .map((c) => c.slice('score_'.length))
-        .sort(byPreferredOrder);
+    // Scores of different metrics can't be compared, so the selector trains on one metric.
+    const metrics = [...new Set((meta?.rows ?? []).map((row) => String(row.selection_metric)))].sort();
+    const metric =
+        metricChoice && metrics.includes(metricChoice)
+            ? metricChoice
+            : metrics.includes('NRMSE')
+              ? 'NRMSE'
+              : (metrics[0] ?? '');
+    const metricRows = (meta?.rows ?? []).filter((row) => row.selection_metric === metric);
+
+    const available = [
+        ...new Set(
+            metricRows.flatMap((row) =>
+                Object.keys(row)
+                    .filter((k) => k.startsWith('score_') && typeof row[k] === 'number')
+                    .map((k) => k.slice('score_'.length))
+            )
+        ),
+    ].sort(byPreferredOrder);
     const chosen = available.filter((a) => !excluded.includes(a));
 
-    const usableRows = (meta?.rows ?? []).filter((row) =>
+    const usableRows = metricRows.filter((row) =>
         chosen.every((a) => typeof row[`score_${a}`] === 'number')
     );
     const usableDatasets = new Set(usableRows.map((row) => row.dataset_id)).size;
@@ -58,7 +75,7 @@ export function SelectorTrainer({ refreshKey, report, onTrained }: Props) {
         setBusy(true);
         setError(null);
         try {
-            onTrained(await trainSelector(meta, chosen));
+            onTrained(await trainSelector(meta, chosen, metric));
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Training failed');
         } finally {
@@ -81,6 +98,18 @@ export function SelectorTrainer({ refreshKey, report, onTrained }: Props) {
                 <p className="muted">{error ?? 'Loading meta-dataset…'}</p>
             ) : (
                 <>
+                    {metrics.length > 1 && (
+                        <label>
+                            Metric used to decide the best imputer
+                            <select value={metric} onChange={(e) => setMetricChoice(e.target.value)}>
+                                {metrics.map((m) => (
+                                    <option key={m} value={m}>
+                                        {m}
+                                    </option>
+                                ))}
+                            </select>
+                        </label>
+                    )}
                     <fieldset className="checks">
                         <legend>Imputers the selector can choose from</legend>
                         {available.length === 0 && <span className="muted">No completed tournaments yet.</span>}
@@ -101,7 +130,8 @@ export function SelectorTrainer({ refreshKey, report, onTrained }: Props) {
                     </fieldset>
                     <p className="muted">
                         {usableRows.length} of {meta.rows.length} runs from {usableDatasets} dataset
-                        {usableDatasets === 1 ? '' : 's'} compared all of these and can be used for training.
+                        {usableDatasets === 1 ? '' : 's'} were scored with {metric || 'a metric'} and compared all of these
+                        imputers, so they can be used for training.
                     </p>
                     <div className="toolbar">
                         <button type="button" onClick={handleTrain} disabled={busy || chosen.length < 2}>
@@ -119,7 +149,7 @@ export function SelectorTrainer({ refreshKey, report, onTrained }: Props) {
                         Trained on <strong>{report.n_rows}</strong> runs from <strong>{report.n_datasets}</strong>{' '}
                         datasets
                         {report.n_rows_skipped > 0 && (
-                            <span className="muted"> ({report.n_rows_skipped} skipped: they did not compare every chosen imputer)</span>
+                            <span className="muted"> ({report.n_rows_skipped} skipped: another metric, or not every chosen imputer was compared)</span>
                         )}
                         . Winners:{' '}
                         {Object.entries(report.winner_counts).map(([a, n]) => (
@@ -131,14 +161,24 @@ export function SelectorTrainer({ refreshKey, report, onTrained }: Props) {
 
                     {evaluation ? (
                         <>
-                            <h3>Selector vs. fixed strategies ({evaluation.method})</h3>
+                            <h3>Selector vs. fixed strategies on held-out datasets</h3>
+                            <p>
+                                Split by dataset: trained on <strong>{evaluation.n_train_datasets}</strong>{' '}
+                                {plural(evaluation.n_train_datasets, 'dataset')} ({evaluation.n_train_rows} runs), tested on{' '}
+                                <strong>{evaluation.n_test_datasets}</strong> {plural(evaluation.n_test_datasets, 'dataset')}{' '}
+                                it never saw ({evaluation.n_test_rows} runs).
+                            </p>
+                            <details>
+                                <summary>Test datasets</summary>
+                                <p className="muted">{evaluation.test_datasets.join(', ')}</p>
+                            </details>
                             <div className="table-wrap">
                                 <table>
                                     <thead>
                                         <tr>
                                             <th>Strategy</th>
-                                            <th title="RMSE of the chosen imputer divided by the RMSE of the best one, averaged over runs">
-                                                RMSE relative to the best (1.00 = always best)
+                                            <th title="Error of the chosen imputer divided by the error of the best one, averaged over runs">
+                                                {report.metric} relative to the best (1.00 = always best)
                                             </th>
                                             <th>Picked the winner</th>
                                         </tr>
@@ -156,8 +196,8 @@ export function SelectorTrainer({ refreshKey, report, onTrained }: Props) {
                             </div>
                             <p className="muted">
                                 Classification accuracy {pct(evaluation.accuracy)} vs. {pct(evaluation.baseline_accuracy)}{' '}
-                                for "always predict the most frequent winner". With few datasets these numbers are noisy:
-                                more, and more varied, datasets make the comparison meaningful.
+                                for "always predict the most frequent winner", on the test datasets. The selector used in
+                                step 4 is then retrained on all datasets.
                             </p>
                         </>
                     ) : (

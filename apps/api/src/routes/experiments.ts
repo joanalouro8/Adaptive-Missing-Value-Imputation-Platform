@@ -25,7 +25,7 @@ const TournamentConfigSchema = z.object({
     .array(registryKey)
     .min(2, 'A tournament needs at least two candidates')
     .refine((c) => new Set(c).size === c.length, 'Candidates must be unique'),
-  selection_metric: registryKey.default('RMSE'),
+  selection_metric: registryKey.default('NRMSE'),
   seed: z.number().int().nonnegative().default(42),
 });
 

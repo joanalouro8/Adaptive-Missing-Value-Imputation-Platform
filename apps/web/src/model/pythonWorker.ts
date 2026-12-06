@@ -12,7 +12,7 @@ interface Pyodide {
 }
 
 export type WorkerTask =
-    | { type: 'train'; meta: string; algorithms: string }
+    | { type: 'train'; meta: string; algorithms: string; metric: string }
     | { type: 'predict'; csv: string };
 export type WorkerRequest = WorkerTask & { id: number };
 
@@ -77,7 +77,7 @@ scope.onmessage = async (event: MessageEvent<WorkerRequest>) => {
         const selector = pyodide.pyimport('selector');
         if (req.type === 'train') {
             status('Training the selector…');
-            const result = selector.train(req.meta, req.algorithms);
+            const result = selector.train(req.meta, req.algorithms, req.metric);
             scope.postMessage({ id: req.id, ok: true, result: String(result) });
         } else {
             status('Computing meta-features, choosing and running the imputer…');

@@ -10,6 +10,7 @@ export interface Strategy {
 
 export interface TrainReport {
     algorithms: string[];
+    metric: string;
     n_rows: number;
     n_rows_skipped: number;
     n_datasets: number;
@@ -17,6 +18,11 @@ export interface TrainReport {
     feature_importance: { feature: string; importance: number }[];
     evaluation: {
         method: string;
+        n_train_rows: number;
+        n_train_datasets: number;
+        n_test_rows: number;
+        n_test_datasets: number;
+        test_datasets: string[];
         accuracy: number;
         baseline_accuracy: number;
         strategies: Strategy[];
@@ -74,8 +80,13 @@ export function onStatus(listener: (status: string) => void): () => void {
     return () => statusListeners.delete(listener);
 }
 
-export async function trainSelector(meta: MetaDataset, algorithms: string[]): Promise<TrainReport> {
-    const result = await call({ type: 'train', meta: JSON.stringify(meta), algorithms: JSON.stringify(algorithms) });
+export async function trainSelector(meta: MetaDataset, algorithms: string[], metric: string): Promise<TrainReport> {
+    const result = await call({
+        type: 'train',
+        meta: JSON.stringify(meta),
+        algorithms: JSON.stringify(algorithms),
+        metric,
+    });
     return JSON.parse(result) as TrainReport;
 }
 

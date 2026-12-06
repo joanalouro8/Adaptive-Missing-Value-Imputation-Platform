@@ -19,6 +19,7 @@ export function ExperimentLauncher({ datasets, onLaunched }: Props) {
     const [rates, setRates] = useState('0.1, 0.2, 0.3, 0.4, 0.5');
     const [candidates, setCandidates] = useState('mean, median, knn, iterative, missforest');
     const [seeds, setSeeds] = useState('42');
+    const [metric, setMetric] = useState('NRMSE');
     const [progress, setProgress] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [fieldErrors, setFieldErrors] = useState<FieldError[]>([]);
@@ -52,6 +53,7 @@ export function ExperimentLauncher({ datasets, onLaunched }: Props) {
                         config: {
                             missingness: { mechanism: 'MCAR', rates: parseList(rates).map(Number) },
                             candidates: parseList(candidates),
+                            selection_metric: metric,
                             seed: job.seed,
                         },
                     },
@@ -124,6 +126,13 @@ export function ExperimentLauncher({ datasets, onLaunched }: Props) {
                     <label>
                         Candidate imputers (comma-separated)
                         <input value={candidates} onChange={(e) => edit(setCandidates)(e.target.value)} />
+                    </label>
+                    <label>
+                        Selection metric (lower is better)
+                        <select value={metric} onChange={(e) => edit(setMetric)(e.target.value)}>
+                            <option value="NRMSE">NRMSE: RMSE per column ÷ column std, averaged (scale-free)</option>
+                            <option value="RMSE">RMSE: in the data's own units</option>
+                        </select>
                     </label>
                     <label>
                         Seeds (comma-separated: each seed hides different cells)
