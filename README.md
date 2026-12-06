@@ -25,7 +25,7 @@ This system automates algorithm selection through a four-stage meta-learning pip
 Rather than forcing heavy machine learning workloads onto a single backend, the architecture splits responsibilities based on runtime constraints:
 
 * **Thin Edge Control Plane (Workers, D1, R2, Queues):** On the Workers runtime, CPU time per request is tightly bounded. So the Worker acts as a fast, zero-cold-start orchestration layer using **Hono** and **TypeScript**, managing state in **D1**, storing dataset artifacts in **R2** and decoupling experiment creation from execution via **Queues** with a dead-letter queue for failed dispatches.
-* **Burst Compute on Ephemeral Runners (GitHub Actions):** Heavy benchmark tournaments are offloaded to isolated, one-shot CI runners triggered asynchronously. The runner pulls datasets via signed API endpoints, executes the Python benchmark suite, and reports results back atomically.
+* **Burst Compute on Ephemeral Runners (GitHub Actions):** Heavy benchmark tournaments are offloaded to isolated CI runners triggered asynchronously via `repository_dispatch`. Each runner authenticates with its own bearer token and drains the queue, claiming experiments until none remain, so a lost or rate-limited dispatch never strands a job. It executes the Python benchmark suite and reports each experiment's results back in a single transaction.
 * **Privacy-Preserving Edge Inference (Pyodide / WebAssembly):** Users shouldn't have to upload sensitive CSVs just to clean them. By compiling the exact same Python feature extraction and imputation modules into **WebAssembly** inside a Web Worker, inference runs entirely on the user's machine, eliminating server compute costs and ensuring zero data retention.
 
 ### Distributed Reliability and Concurrency
@@ -65,6 +65,7 @@ Rather than forcing heavy machine learning workloads onto a single backend, the 
 │       └── src/model/       # Web Worker executing Pyodide (Python in WebAssembly)
 ├── services/
 │   └── experiment-runner/   # Core Python ML engine (missingness, imputers, meta-features)
+├── data/                    # fetch_openml.py + 38 numeric-only OpenML benchmark datasets (manifest with licences)
 ├── .github/workflows/       # Ephemeral runner workflow triggered via repository_dispatch
 └── docs/                    # Evaluation methodology, benchmarks, and results
 

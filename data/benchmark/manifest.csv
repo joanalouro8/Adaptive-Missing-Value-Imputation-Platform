@@ -1,0 +1,39 @@
+file,openml_id,openml_name,version,rows,rows_original,columns,licence,url
+iris.csv,61,iris,1,150,150,4,Public,https://www.openml.org/d/61
+wine.csv,187,wine,1,178,178,13,Public,https://www.openml.org/d/187
+diabetes.csv,37,diabetes,1,768,768,8,Public,https://www.openml.org/d/37
+wdbc.csv,1510,wdbc,1,569,569,30,Public,https://www.openml.org/d/1510
+banknote-authentication.csv,1462,banknote-authentication,1,1372,1372,4,Public,https://www.openml.org/d/1462
+blood-transfusion-service-center.csv,1464,blood-transfusion-service-center,1,748,748,4,Public,https://www.openml.org/d/1464
+glass.csv,41,glass,1,214,214,9,Public,https://www.openml.org/d/41
+vehicle.csv,54,vehicle,1,846,846,18,Public,https://www.openml.org/d/54
+segment.csv,36,segment,1,2000,2310,18,Public,https://www.openml.org/d/36
+ionosphere.csv,59,ionosphere,1,351,351,33,Public,https://www.openml.org/d/59
+sonar.csv,40,sonar,1,208,208,60,Public,https://www.openml.org/d/40
+seeds.csv,1499,seeds,1,210,210,7,Public,https://www.openml.org/d/1499
+ecoli.csv,39,ecoli,1,336,336,7,Public,https://www.openml.org/d/39
+yeast.csv,181,yeast,1,1484,1484,8,Public,https://www.openml.org/d/181
+phoneme.csv,1489,phoneme,1,2000,5404,5,Public,https://www.openml.org/d/1489
+kc1.csv,1067,kc1,1,2000,2109,21,Public,https://www.openml.org/d/1067
+wilt.csv,40983,wilt,2,2000,4839,5,Public,https://www.openml.org/d/40983
+climate-model-simulation-crashes.csv,1467,climate-model-simulation-crashes,1,540,540,20,Public,https://www.openml.org/d/1467
+qsar-biodeg.csv,1494,qsar-biodeg,1,1055,1055,41,Public,https://www.openml.org/d/1494
+steel-plates-fault.csv,1504,steel-plates-fault,1,1941,1941,33,Public,https://www.openml.org/d/1504
+heart-statlog.csv,53,heart-statlog,1,270,270,13,Public,https://www.openml.org/d/53
+vertebra-column.csv,1523,vertebra-column,1,310,310,6,Public,https://www.openml.org/d/1523
+breast-tissue.csv,1465,breast-tissue,1,106,106,9,Public,https://www.openml.org/d/1465
+wine-quality-red.csv,40691,wine-quality-red,1,1599,1599,11,public,https://www.openml.org/d/40691
+machine_cpu.csv,230,machine_cpu,1,209,209,7,Public,https://www.openml.org/d/230
+bodyfat.csv,560,bodyfat,1,252,252,15,Public,https://www.openml.org/d/560
+stock.csv,223,stock,1,950,950,10,Public,https://www.openml.org/d/223
+quake.csv,209,quake,1,2000,2178,4,Public,https://www.openml.org/d/209
+liver-disorders.csv,8,liver-disorders,1,345,345,6,Public,https://www.openml.org/d/8
+balance-scale.csv,11,balance-scale,1,625,625,4,Public,https://www.openml.org/d/11
+auto_price.csv,195,auto_price,1,159,159,15,Public,https://www.openml.org/d/195
+space_ga.csv,507,space_ga,1,2000,3107,7,Public,https://www.openml.org/d/507
+kin8nm.csv,189,kin8nm,1,2000,8192,9,Public,https://www.openml.org/d/189
+concrete_compressive_strength.csv,44959,concrete_compressive_strength,7,1030,1030,9,CC BY 4.0,https://www.openml.org/d/44959
+airfoil_self_noise.csv,43919,airfoil_self_noise,1,1503,1503,6,CC BY 4.0,https://www.openml.org/d/43919
+energy_efficiency.csv,43918,energy_efficiency,1,768,768,9,CC BY 4.0,https://www.openml.org/d/43918
+yacht_hydrodynamics.csv,42370,yacht_hydrodynamics,1,308,308,7,CC0,https://www.openml.org/d/42370
+cpu_small.csv,227,cpu_small,1,2000,8192,13,Public,https://www.openml.org/d/227

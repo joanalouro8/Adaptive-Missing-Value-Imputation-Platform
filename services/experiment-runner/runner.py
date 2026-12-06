@@ -13,6 +13,9 @@ from missingness import MISSINGNESS_REGISTRY
 
 API_BASE = os.getenv("ADAPTIVE_API_URL", "http://localhost:8787").rstrip("/")
 RUNNER_SECRET = os.getenv("RUNNER_SECRET", "")
+# Keep claiming jobs until the queue is empty, but stop starting new ones after this
+# many seconds so we finish well inside the workflow's 60-minute timeout.
+MAX_SECONDS = int(os.getenv("RUNNER_MAX_SECONDS", "2700"))
 
 
 def api_request(
@@ -183,18 +186,36 @@ def main() -> None:
     if not RUNNER_SECRET:
         raise SystemExit("[runner] RUNNER_SECRET is not set")
 
+    # Drain mode: one runner processes queued experiments until none are left. Every
+    # dispatch starts a runner, but if one dispatch is lost (rate limit, outage), any
+    # other runner picks that experiment up, so nothing stays "queued" forever.
+    started = time.monotonic()
+    processed, failed = 0, 0
     try:
-        data = json.loads(api_request("/jobs/claim", method="POST"))
-        job = data.get("job")
-        if not job:
-            print("[runner] no queued experiment, nothing to do")
-            return
-        print(f"[runner] claimed {job['experiment']['id']}")
-        execute_job(job)
+        while time.monotonic() - started < MAX_SECONDS:
+            data = json.loads(api_request("/jobs/claim", method="POST"))
+            job = data.get("job")
+            if not job:
+                break
+            print(f"[runner] claimed {job['experiment']['id']}")
+            try:
+                execute_job(job)
+            except Exception as exc:
+                # execute_job already reported the failure to the API; move on to the next job.
+                print(f"[runner] experiment {job['experiment']['id']} failed: {exc}")
+                failed += 1
+            processed += 1
     except urllib.error.HTTPError as err:
         body = err.read().decode("utf-8", errors="replace")
         print(f"[runner] HTTP {err.code}: {body}")
         raise SystemExit(1)
+
+    if processed == 0:
+        print("[runner] no queued experiment, nothing to do")
+    else:
+        print(f"[runner] done: {processed} experiment(s) processed, {failed} failed")
+    if failed:
+        raise SystemExit(1)  # makes the GitHub Actions run red so failures are visible
 
 
 if __name__ == "__main__":
