@@ -1,58 +1,77 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { ApiError, uploadDataset } from '../api/client';
-import type { Dataset } from '../api/client';
 
 interface Props {
-    onUploaded: (dataset: Dataset) => void;
+    onUploaded: () => void;
 }
 
 export function DatasetUpload({ onUploaded }: Props) {
-    const [file, setFile] = useState<File | null>(null);
+    const [files, setFiles] = useState<File[]>([]);
     const [name, setName] = useState('');
-    const [busy, setBusy] = useState(false);
-    const [error, setError] = useState<string | null>(null);
+    const [progress, setProgress] = useState<string | null>(null);
+    const [errors, setErrors] = useState<string[]>([]);
 
     async function handleSubmit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
-        const form = event.currentTarget;
-        if (!file) return;
+        const form = event.currentTarget; 
+        if (files.length === 0) return;
 
-        setBusy(true);
-        setError(null);
-        try {
-            const dataset = await uploadDataset(file, name.trim() || undefined);
-            onUploaded(dataset);
-            setFile(null);
+        const failed: string[] = [];
+        let uploaded = 0;
+        for (const [i, file] of files.entries()) {
+            setProgress(`Uploading ${i + 1} of ${files.length}: ${file.name}`);
+            try {
+                await uploadDataset(file, files.length === 1 ? name.trim() || undefined : undefined);
+                uploaded++;
+            } catch (err) {
+                failed.push(`${file.name}: ${err instanceof ApiError ? err.message : 'upload failed'}`);
+            }
+        }
+
+        setProgress(null);
+        setErrors(failed);
+        if (uploaded > 0) onUploaded();
+        if (failed.length === 0) {
+            setFiles([]);
             setName('');
             form.reset();
-        } catch (err) {
-            setError(err instanceof ApiError ? err.message : 'Upload failed');
-        } finally {
-            setBusy(false);
         }
     }
 
     return (
         <section className="card">
-            <h2>1. Upload a dataset</h2>
+            <h2>Upload datasets</h2>
             <form onSubmit={handleSubmit}>
                 <label>
-                    CSV file
+                    CSV files (complete datasets: values are hidden on purpose during the benchmark)
                     <input
                         type="file"
                         accept=".csv,text/csv"
-                        onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+                        multiple
+                        onChange={(e) => setFiles(Array.from(e.target.files ?? []))}
                     />
                 </label>
-                <label>
-                    Name (optional)
-                    <input value={name} onChange={(e) => setName(e.target.value)} placeholder="defaults to the file name" />
-                </label>
-                <button type="submit" disabled={!file || busy}>
-                    {busy ? 'Uploading…' : 'Upload'}
+                {files.length <= 1 && (
+                    <label>
+                        Name (optional)
+                        <input
+                            value={name}
+                            onChange={(e) => setName(e.target.value)}
+                            placeholder="defaults to the file name"
+                        />
+                    </label>
+                )}
+                <button type="submit" disabled={files.length === 0 || progress !== null}>
+                    {progress ?? (files.length > 1 ? `Upload ${files.length} files` : 'Upload')}
                 </button>
-                {error && <p className="error">{error}</p>}
+                {errors.length > 0 && (
+                    <ul className="error">
+                        {errors.map((e) => (
+                            <li key={e}>{e}</li>
+                        ))}
+                    </ul>
+                )}
             </form>
         </section>
     );

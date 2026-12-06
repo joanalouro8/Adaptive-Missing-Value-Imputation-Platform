@@ -5,93 +5,139 @@ import type { Dataset, Experiment, FieldError } from '../api/client';
 
 interface Props {
     datasets: Dataset[];
-    onCreated: (experiment: Experiment) => void;
+    onLaunched: (experiments: Experiment[]) => void;
 }
+
+const MAX_EXPERIMENTS = 100;
 
 function parseList(text: string): string[] {
     return text.split(',').map((s) => s.trim()).filter((s) => s.length > 0);
 }
 
-export function ExperimentLauncher({ datasets, onCreated }: Props) {
-    const [datasetId, setDatasetId] = useState('');
+export function ExperimentLauncher({ datasets, onLaunched }: Props) {
+    const [selected, setSelected] = useState<string[]>([]);
     const [rates, setRates] = useState('0.1, 0.2, 0.3, 0.4, 0.5');
-    const [candidates, setCandidates] = useState('mean, median');
-    const [seed, setSeed] = useState('42');
-    const [busy, setBusy] = useState(false);
+    const [candidates, setCandidates] = useState('mean, median, knn, iterative, missforest');
+    const [seeds, setSeeds] = useState('42');
+    const [progress, setProgress] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [fieldErrors, setFieldErrors] = useState<FieldError[]>([]);
 
-    const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID());
+    const [batchKey, setBatchKey] = useState(() => crypto.randomUUID());
 
-    const selectedDataset = datasetId || datasets[0]?.id || '';
+    function edit<T>(setter: (value: T) => void) {
+        return (value: T) => {
+            setter(value);
+            setBatchKey(crypto.randomUUID());
+        };
+    }
+
+    const seedList = parseList(seeds).map(Number);
+    const total = selected.length * seedList.length;
 
     async function handleSubmit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
-        setBusy(true);
         setError(null);
         setFieldErrors([]);
 
-        try {
-            const { experiment } = await createExperiment(
-                {
-                    dataset_id: selectedDataset,
-                    config: {
-                        missingness: { mechanism: 'MCAR', rates: parseList(rates).map(Number) },
-                        candidates: parseList(candidates),
-                        seed: Number(seed),
+        const jobs = selected.flatMap((datasetId) => seedList.map((seed) => ({ datasetId, seed })));
+        const created: Experiment[] = [];
+
+        for (const [i, job] of jobs.entries()) {
+            setProgress(`Launching ${i + 1} of ${jobs.length}…`);
+            try {
+                const { experiment } = await createExperiment(
+                    {
+                        dataset_id: job.datasetId,
+                        config: {
+                            missingness: { mechanism: 'MCAR', rates: parseList(rates).map(Number) },
+                            candidates: parseList(candidates),
+                            seed: job.seed,
+                        },
                     },
-                },
-                idempotencyKey
-            );
-            onCreated(experiment);
-            setIdempotencyKey(crypto.randomUUID());
-        } catch (err) {
-            if (err instanceof ApiError) {
-                setError(err.message);
-                setFieldErrors(err.details);
-                if (err.status >= 400 && err.status < 500) {
-                    setIdempotencyKey(crypto.randomUUID());
+                    `${batchKey}:${job.datasetId}:${job.seed}`
+                );
+                created.push(experiment);
+            } catch (err) {
+                const name = datasets.find((d) => d.id === job.datasetId)?.name ?? job.datasetId;
+                if (err instanceof ApiError && err.status >= 400 && err.status < 500) {
+                    setError(`${name}, seed ${job.seed}: ${err.message}`);
+                    setFieldErrors(err.details);
+                    setBatchKey(crypto.randomUUID());
+                } else {
+                    setError(
+                        `${name}, seed ${job.seed}: ${err instanceof Error ? err.message : 'failed'}. ` +
+                            `${created.length} of ${jobs.length} launched. Click Launch again to continue (nothing is duplicated).`
+                    );
                 }
-            } else {
-                setError('Could not create the experiment');
+                break;
             }
-        } finally {
-            setBusy(false);
+        }
+
+        setProgress(null);
+        if (created.length > 0) onLaunched(created);
+        if (created.length === jobs.length) {
+            setSelected([]);
+            setBatchKey(crypto.randomUUID());
         }
     }
 
+    const allSelected = datasets.length > 0 && selected.length === datasets.length;
+
     return (
         <section className="card">
-            <h2>2. Launch a tournament</h2>
+            <h2>Launch tournaments</h2>
             {datasets.length === 0 ? (
                 <p className="muted">Upload a dataset first.</p>
             ) : (
                 <form onSubmit={handleSubmit}>
-                    <label>
-                        Dataset
-                        <select value={selectedDataset} onChange={(e) => setDatasetId(e.target.value)}>
-                            {datasets.map((d) => (
-                                <option key={d.id} value={d.id}>
-                                    {d.name} ({d.num_rows} rows)
-                                </option>
-                            ))}
-                        </select>
-                    </label>
+                    <fieldset className="checks dataset-checks">
+                        <legend>
+                            Datasets{' '}
+                            <button
+                                type="button"
+                                className="link"
+                                onClick={() => edit(setSelected)(allSelected ? [] : datasets.map((d) => d.id))}
+                            >
+                                {allSelected ? 'select none' : 'select all'}
+                            </button>
+                        </legend>
+                        {datasets.map((d) => (
+                            <label key={d.id} className="inline">
+                                <input
+                                    type="checkbox"
+                                    checked={selected.includes(d.id)}
+                                    onChange={(e) =>
+                                        edit(setSelected)(
+                                            e.target.checked ? [...selected, d.id] : selected.filter((x) => x !== d.id)
+                                        )
+                                    }
+                                />
+                                {d.name} <span className="muted">({d.num_rows} rows)</span>
+                            </label>
+                        ))}
+                    </fieldset>
                     <label>
                         Missing rates (MCAR, comma-separated)
-                        <input value={rates} onChange={(e) => setRates(e.target.value)} />
+                        <input value={rates} onChange={(e) => edit(setRates)(e.target.value)} />
                     </label>
                     <label>
                         Candidate imputers (comma-separated)
-                        <input value={candidates} onChange={(e) => setCandidates(e.target.value)} />
+                        <input value={candidates} onChange={(e) => edit(setCandidates)(e.target.value)} />
                     </label>
                     <label>
-                        Seed
-                        <input type="number" min={0} step={1} value={seed} onChange={(e) => setSeed(e.target.value)} />
+                        Seeds (comma-separated: each seed hides different cells)
+                        <input value={seeds} onChange={(e) => edit(setSeeds)(e.target.value)} />
                     </label>
-                    <button type="submit" disabled={busy}>
-                        {busy ? 'Launching…' : 'Launch'}
+                    <button
+                        type="submit"
+                        disabled={progress !== null || total === 0 || total > MAX_EXPERIMENTS}
+                    >
+                        {progress ?? `Launch ${total} experiment${total === 1 ? '' : 's'}`}
                     </button>
+                    {total > MAX_EXPERIMENTS && (
+                        <p className="error small">At most {MAX_EXPERIMENTS} experiments per batch.</p>
+                    )}
                     {error && (
                         <div className="error">
                             <p>{error}</p>

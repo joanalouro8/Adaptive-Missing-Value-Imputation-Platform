@@ -136,7 +136,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 // ---------- Admin token (kept in this browser only) ----------
 
-const TOKEN_KEY = 'adaptive-admin-token';
+const TOKEN_KEY = 'imputation-admin-token';
 
 export function getAdminToken(): string | null {
     return localStorage.getItem(TOKEN_KEY);

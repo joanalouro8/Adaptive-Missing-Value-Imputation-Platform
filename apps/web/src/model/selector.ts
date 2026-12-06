@@ -1,0 +1,84 @@
+import type { MetaDataset } from '../api/client';
+import type { WorkerRequest, WorkerResponse, WorkerTask } from './pythonWorker';
+
+export interface Strategy {
+    name: string;
+    kind: 'selector' | 'fixed';
+    mean_relative_rmse: number;
+    best_rate: number;
+}
+
+export interface TrainReport {
+    algorithms: string[];
+    n_rows: number;
+    n_rows_skipped: number;
+    n_datasets: number;
+    winner_counts: Record<string, number>;
+    feature_importance: { feature: string; importance: number }[];
+    evaluation: {
+        method: string;
+        accuracy: number;
+        baseline_accuracy: number;
+        strategies: Strategy[];
+    } | null;
+}
+
+export interface ImputeResult {
+    algorithm: string;
+    probabilities: Record<string, number>;
+    metafeatures: Record<string, number>;
+    n_rows: number;
+    numeric_columns: string[];
+    skipped_columns: string[];
+    n_missing: number;
+    n_still_missing: number;
+    csv: string;
+}
+
+type Pending = { resolve: (value: string) => void; reject: (reason: Error) => void };
+
+let worker: Worker | null = null;
+let nextId = 1;
+const pending = new Map<number, Pending>();
+const statusListeners = new Set<(status: string) => void>();
+
+function getWorker(): Worker {
+    if (worker) return worker;
+    worker = new Worker(new URL('./pythonWorker.ts', import.meta.url), { type: 'module' });
+    worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
+        const msg = event.data;
+        if ('status' in msg) {
+            statusListeners.forEach((listener) => listener(msg.status));
+            return;
+        }
+        const entry = pending.get(msg.id);
+        if (!entry) return;
+        pending.delete(msg.id);
+        if (msg.ok) entry.resolve(msg.result);
+        else entry.reject(new Error(msg.error));
+    };
+    return worker;
+}
+
+function call(task: WorkerTask): Promise<string> {
+    const id = nextId++;
+    return new Promise((resolve, reject) => {
+        pending.set(id, { resolve, reject });
+        const request: WorkerRequest = { ...task, id };
+        getWorker().postMessage(request);
+    });
+}
+
+export function onStatus(listener: (status: string) => void): () => void {
+    statusListeners.add(listener);
+    return () => statusListeners.delete(listener);
+}
+
+export async function trainSelector(meta: MetaDataset, algorithms: string[]): Promise<TrainReport> {
+    const result = await call({ type: 'train', meta: JSON.stringify(meta), algorithms: JSON.stringify(algorithms) });
+    return JSON.parse(result) as TrainReport;
+}
+
+export async function imputeWithSelector(csv: string): Promise<ImputeResult> {
+    return JSON.parse(await call({ type: 'predict', csv })) as ImputeResult;
+}

@@ -54,4 +54,38 @@ table { border-collapse: collapse; width: 100%; font-size: 0.85rem; }
 th, td { border-bottom: 1px solid var(--border); padding: 6px 8px; text-align: left; white-space: nowrap; }
 th.feature, td.feature, .legend .feature { background: var(--feature-bg); }
 th.target, td.target, .legend .target { background: var(--target-bg); }
-td.winner { background: var(--winner-bg); font-weight: 600; }.admin { display: flex; align-items: center; gap: 8px; }
+td.winner { background: var(--winner-bg); font-weight: 600; }
+.admin { display: flex; align-items: center; gap: 8px; }
+
+/* ---------- project introduction and step headings ---------- */
+.intro > p { margin-top: 0; max-width: 80ch; }
+.steps { list-style: none; padding: 0; margin: 12px 0 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.steps li { display: flex; gap: 10px; align-items: flex-start; }
+.steps p { margin: 2px 0 0; font-size: 0.85rem; }
+.step-number {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: white; font-size: 0.85rem; font-weight: 600;
+}
+.section-title { display: flex; align-items: center; gap: 8px; margin: 32px 0 0; font-size: 1.25rem; }
+h3 { margin: 16px 0 8px; font-size: 1rem; }
+
+/* ---------- forms with checkboxes ---------- */
+fieldset.checks { border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; display: flex; flex-wrap: wrap; gap: 4px 16px; }
+fieldset.checks legend { font-size: 0.9rem; padding: 0 4px; }
+fieldset.checks legend button.link { color: var(--accent); font-size: 0.85rem; padding: 0 4px; }
+.dataset-checks { flex-direction: column; flex-wrap: nowrap; max-height: 220px; overflow-y: auto; }
+.experiment-list { max-height: 260px; overflow-y: auto; }
+h2 .badge { margin-left: 4px; }
+
+/* ---------- model report ---------- */
+.report { margin-top: 12px; border-top: 1px solid var(--border); padding-top: 4px; }
+.report .badge { margin-right: 4px; }
+tr.highlight td { background: var(--winner-bg); font-weight: 600; }
+.verdict { font-size: 1.15rem; }
+.bars { list-style: none; padding: 0; margin: 0; display: grid; gap: 4px; max-width: 640px; }
+.bars li { display: grid; grid-template-columns: 200px 1fr 60px; align-items: center; gap: 8px; font-size: 0.85rem; }
+.bar-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar { background: #eceef1; border-radius: 4px; height: 10px; overflow: hidden; }
+.bar > span { display: block; height: 100%; background: var(--accent); }
+details { margin-top: 12px; }
+summary { cursor: pointer; color: var(--muted); }

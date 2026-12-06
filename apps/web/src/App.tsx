@@ -1,11 +1,20 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, getAdminToken, listDatasets, listExperiments } from './api/client';
 import type { Dataset, ExperimentListItem } from './api/client';
-import { DatasetUpload } from './components/DatasetUpload';
-import { ExperimentLauncher } from './components/ExperimentLauncher';
-import { ExperimentDetail } from './components/ExperimentDetail';
-import { MetaDatasetTable } from './components/MetaDatasetTable';
+import type { TrainReport } from './model/selector';
 import { AdminLogin } from './components/AdminLogin';
+import { DatasetUpload } from './components/DatasetUpload';
+import { ExperimentDetail } from './components/ExperimentDetail';
+import { ExperimentLauncher } from './components/ExperimentLauncher';
+import { ImputeDataset } from './components/ImputeDataset';
+import { MetaDatasetTable } from './components/MetaDatasetTable';
+import { ProjectIntro } from './components/ProjectIntro';
+import { SelectorTrainer } from './components/SelectorTrainer';
+
+const FINAL = ['completed', 'failed'];
+const LIST_REFRESH_MS = 5000;
+
+const countCompleted = (exps: ExperimentListItem[]) => exps.filter((e) => e.status === 'completed').length;
 
 export default function App() {
   const [datasets, setDatasets] = useState<Dataset[]>([]);
@@ -14,25 +23,36 @@ export default function App() {
   const [metaRefreshKey, setMetaRefreshKey] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [unlocked, setUnlocked] = useState(() => getAdminToken() !== null);
+  const [report, setReport] = useState<TrainReport | null>(null);
+  const completedCount = useRef<number | null>(null);
+
+  const applyLists = useCallback((ds: Dataset[], exps: ExperimentListItem[]) => {
+    setDatasets(ds);
+    setExperiments(exps);
+    setError(null);
+    // A newly completed experiment adds rows to the meta-dataset: reload those views.
+    const done = countCompleted(exps);
+    if (completedCount.current !== null && done !== completedCount.current) {
+      setMetaRefreshKey((k) => k + 1);
+    }
+    completedCount.current = done;
+  }, []);
 
   const refreshLists = useCallback(async () => {
     try {
       const [ds, exps] = await Promise.all([listDatasets(), listExperiments()]);
-      setDatasets(ds);
-      setExperiments(exps);
-      setError(null);
+      applyLists(ds, exps);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to load data');
     }
-  }, []);
+  }, [applyLists]);
 
+  // First load.
   useEffect(() => {
     let cancelled = false;
     Promise.all([listDatasets(), listExperiments()])
       .then(([ds, exps]) => {
-        if (cancelled) return;
-        setDatasets(ds);
-        setExperiments(exps);
+        if (!cancelled) applyLists(ds, exps);
       })
       .catch((err) => {
         if (!cancelled) setError(err instanceof ApiError ? err.message : 'Failed to load data');
@@ -40,43 +60,61 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [applyLists]);
+
+  // While any experiment is still queued/running, refresh the list every few seconds.
+  const hasActive = experiments.some((e) => !FINAL.includes(e.status));
+  useEffect(() => {
+    if (!hasActive) return;
+    const timer = setTimeout(refreshLists, LIST_REFRESH_MS);
+    return () => clearTimeout(timer);
+  }, [experiments, hasActive, refreshLists]);
 
   const handleFinished = useCallback(() => {
     refreshLists();
-    setMetaRefreshKey((k) => k + 1);
   }, [refreshLists]);
+
+  const statusCounts = experiments.reduce<Record<string, number>>((acc, e) => {
+    acc[e.status] = (acc[e.status] ?? 0) + 1;
+    return acc;
+  }, {});
 
   return (
     <main>
       <header className="toolbar">
         <div>
-          <h1>Adaptive</h1>
-          <p className="muted">Missing-value imputation tournaments and meta-learning dataset</p>
+          <h1>Automatic Missing-Value Imputation</h1>
+          <p className="muted">Predicting the best imputation algorithm from dataset characteristics with meta-learning</p>
         </div>
         <AdminLogin unlocked={unlocked} onChange={setUnlocked} />
       </header>
       {error && <p className="error">{error}</p>}
 
-      {unlocked ? (
+      <ProjectIntro />
+
+      <h2 className="section-title"><span className="step-number">1</span> Benchmark</h2>
+      {unlocked && (
         <div className="grid">
           <DatasetUpload onUploaded={() => refreshLists()} />
           <ExperimentLauncher
             datasets={datasets}
-            onCreated={(exp) => {
-              setSelectedId(exp.id);
+            onLaunched={(created) => {
+              setSelectedId(created[created.length - 1].id);
               refreshLists();
             }}
           />
         </div>
-      ) : (
-        <p className="card muted">
-          Read-only mode. Enter the admin token to upload datasets and launch tournaments.
-        </p>
       )}
 
       <section className="card">
-        <h2>Experiments</h2>
+        <h2>
+          Experiments{' '}
+          {Object.entries(statusCounts).map(([status, n]) => (
+            <span key={status} className={`badge ${status}`}>
+              {n} {status}
+            </span>
+          ))}
+        </h2>
         {experiments.length === 0 ? (
           <p className="muted">No experiments yet.</p>
         ) : (
@@ -101,7 +139,14 @@ export default function App() {
         <ExperimentDetail key={selectedId} experimentId={selectedId} onFinished={handleFinished} />
       )}
 
+      <h2 className="section-title"><span className="step-number">2</span> Describe</h2>
       <MetaDatasetTable refreshKey={metaRefreshKey} />
+
+      <h2 className="section-title"><span className="step-number">3</span> Learn</h2>
+      <SelectorTrainer refreshKey={metaRefreshKey} report={report} onTrained={setReport} />
+
+      <h2 className="section-title"><span className="step-number">4</span> Impute</h2>
+      <ImputeDataset report={report} />
     </main>
   );
 }

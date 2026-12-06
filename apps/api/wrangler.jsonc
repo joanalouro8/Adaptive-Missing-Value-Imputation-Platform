@@ -43,7 +43,7 @@
 	},
 	"vars": {
 		"GITHUB_REPO": "joanalouro8/Adaptive-Missing-Value-Imputation-Platform",
-		"ALLOWED_ORIGINS": "http://localhost:4173"
+		"ALLOWED_ORIGINS": "http://localhost:4173,https://auto-imputation.joana-dev.workers.dev"
 	}
 	/**
 	 * Smart Placement
